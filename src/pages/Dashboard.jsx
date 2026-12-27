@@ -3,8 +3,9 @@ import { Link } from 'react-router-dom';
 import BookingRow from '../ui/BookingRow';
 import Dialog from '../ui/Dialog';
 import { Loading, Problem } from '../ui/Feedback';
+import ProviderNav from '../ui/ProviderNav';
 import { Rating } from '../ui/Rating';
-import { formatDay, formatPrice, formatTime, plural } from '../lib/format';
+import { formatDay, formatTime } from '../lib/format';
 import { useSession } from '../lib/session-context';
 import { useApi } from '../lib/useApi';
 
@@ -13,7 +14,7 @@ const DONE = { accept: 'Accepted. The address and number are now in your jobs.',
 
 export default function Dashboard() {
   const { send, profile } = useSession();
-  const { data, error, reload } = useApi('/provider/bookings', { signedIn: true });
+  const { data, error, reload } = useApi('/provider/bookings', { signedIn: true, refreshEvery: 20_000 });
   const [busyId, setBusyId] = useState(null);
   const [message, setMessage] = useState('');
   const [cancelling, setCancelling] = useState(null);
@@ -22,7 +23,7 @@ export default function Dashboard() {
   if (error?.status === 403) {
     return <div className="wrap page"><h1>My jobs</h1><p>You do not have a provider profile yet.</p><Link className="button" to="/join">Offer your services</Link></div>;
   }
-  if (error) return <Problem error={error} onRetry={reload} />;
+  if (error && !data) return <Problem error={error} onRetry={reload} />;
   if (!data) return <Loading />;
 
   const act = async (id, action) => {
@@ -46,15 +47,14 @@ export default function Dashboard() {
   const requests = soonestFirst.filter((b) => b.status === 'pending' && new Date(b.startsAt) > now);
   const jobs = soonestFirst.filter((b) => b.status === 'accepted');
   const completed = data.filter((b) => b.status === 'completed');
-  const earned = completed.reduce((sum, b) => sum + b.price, 0);
 
   return (
     <div className="wrap page">
       <h1>My jobs</h1>
       <p>
-        {plural(completed.length, 'job')} completed, {formatPrice(earned)} earned.{' '}
         {profile?.providerId && <Link to={`/providers/${profile.providerId}`}>See your public profile</Link>}
       </p>
+      <ProviderNav />
       <p className="toast" role="status">{message}</p>
 
       <h2>Waiting for your reply</h2>

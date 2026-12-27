@@ -27,12 +27,12 @@ export default function Service() {
 
   if (service.error) return <Problem error={service.error} onRetry={service.reload} />;
   if (!service.data) return <Loading />;
-  const { name, description, durationMin } = service.data;
+  const { name, description, durationMin, category } = service.data;
 
   return (
     <div className="wrap page">
       <div className="service-head">
-        <img src={`/services/${slug}.webp`} alt="" width="120" height="120" />
+        <img src={`/photos/${category}.webp`} alt="" width="800" height="600" />
         <div>
           <h1>{name}</h1>
           <p>{description} Takes about {formatDuration(durationMin)}.</p>

@@ -30,3 +30,27 @@ export function upcomingDays(count) {
   });
 }
 export const isDate = (value) => upcomingDays(31).some((d) => d.value === value);
+
+export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+export const formatHour = (h) => `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`;
+export const formatDate = (date) => dayShort.format(new Date(`${date}T06:00:00Z`));
+
+const moment = formatter({ day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+export const formatMoment = (iso) => moment.format(new Date(iso));
+
+/** "2026-01" as "Jan" or "January 2026". */
+export const formatMonth = (month, style) =>
+  formatter(style === 'short' ? { month: 'short' } : { month: 'long', year: 'numeric' }).format(new Date(`${month}-15T06:00:00Z`));
+
+export function formatAgo(iso) {
+  const minutes = Math.round((Date.now() - new Date(iso)) / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 24 * 60) return `${plural(Math.round(minutes / 60), 'hour')} ago`;
+  return formatMoment(iso);
+}
+
+export function initials(name) {
+  const words = name.split(/\s+/).filter((w) => /^\w/.test(w));
+  return ((words[0]?.[0] ?? '') + (words.length > 1 ? words.at(-1)[0] : '')).toUpperCase();
+}

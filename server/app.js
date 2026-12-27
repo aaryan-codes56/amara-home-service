@@ -4,6 +4,9 @@ import { rateLimit } from 'express-rate-limit';
 import { accountRoutes } from './routes/account.js';
 import { bookingRoutes } from './routes/bookings.js';
 import { catalogueRoutes } from './routes/catalogue.js';
+import { favouriteRoutes } from './routes/favourites.js';
+import { messageRoutes } from './routes/messages.js';
+import { providerRoutes } from './routes/provider.js';
 import { notFound } from './errors.js';
 
 /** Builds the app from its dependencies, so tests can pass their own database and keys. */
@@ -25,6 +28,9 @@ export function createApp({ db, auth, csp = false, requestsPerMinute = 300 }) {
   api.use(catalogueRoutes({ db }));
   api.use(accountRoutes({ db, auth }));
   api.use(bookingRoutes({ db, auth }));
+  api.use(messageRoutes({ db, auth }));
+  api.use(favouriteRoutes({ db, auth }));
+  api.use(providerRoutes({ db, auth }));
   api.use(() => { throw notFound('Not found.'); });
   api.use((err, _req, res, _next) => {
     const status = err.status ?? 500;

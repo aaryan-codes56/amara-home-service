@@ -19,7 +19,7 @@ export default function DayBar({ day, selected, durationMin }) {
   return (
     <div className="day-bar" role="img" aria-label={summary}>
       {day.closed ? <span className="day-off">Day off</span> : (
-        <>
+        <div className="day-fill" key={day.date}>{/* a new date draws itself in again */}
           <span className="day-open" style={place(day.workStart * 60, day.workEnd * 60)} />
           {day.busy.map((b) => (
             <span key={b.start} className="day-busy" style={place(minuteOfDay(b.start), minuteOfDay(b.end))} />
@@ -27,7 +27,7 @@ export default function DayBar({ day, selected, durationMin }) {
           {selected && (
             <span className="day-picked" style={place(minuteOfDay(selected), minuteOfDay(selected) + durationMin)} />
           )}
-        </>
+        </div>
       )}
     </div>
   );

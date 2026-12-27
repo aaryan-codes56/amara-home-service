@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
 
@@ -53,6 +54,98 @@ test('a finished job can be completed, then reviewed', async ({ page, context })
   await customer.getByRole('radio', { name: '4 stars' }).check({ force: true });
   await customer.getByRole('button', { name: 'Post review' }).click();
   await expect(customer.getByText('Review posted.')).toBeVisible();
+
+  // The provider answers once, and the answer is public.
+  const answer = 'Thank you for the review.';
+  await page.reload();
+  await page.getByRole('button', { name: /^Notifications/ }).click();
+  await page.getByRole('link', { name: /left a review/ }).first().click();
+  await page.getByRole('button', { name: answer }).click();
+  await expect(page.getByRole('region', { name: 'Review' })).toContainText(`replied ${answer}`);
+  await expect(page.getByRole('button', { name: answer })).toHaveCount(0);
+
+  await customer.getByRole('listitem').filter({ hasText: 'You rated this' }).first().getByRole('heading').getByRole('link').click();
+  await customer.getByRole('link', { name: 'Receipt' }).click();
+  await expect(customer.getByRole('heading', { name: 'Receipt' })).toBeVisible();
+  await expect(customer.getByRole('row', { name: /Total/ })).toContainText('₹');
+});
+
+test('search opens from the keyboard and leads to a provider', async ({ page }) => {
+  await page.goto('/about');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k');
+  const search = page.getByRole('dialog', { name: 'Search' });
+  await search.getByRole('searchbox').fill('zzzz');
+  await expect(search.getByRole('status')).toContainText('Nothing matches');
+  await search.getByRole('searchbox').fill('joseph');
+  await expect(search.getByRole('link', { name: /Joseph Dsouza/ })).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Joseph Dsouza' })).toBeVisible();
+  await expect(search).toHaveCount(0);
+});
+
+test('messages reach the other side, with a notification', async ({ page, context }) => {
+  await page.goto('/login');
+  await page.getByRole('button', { name: 'Try as a customer' }).click();
+  await page.getByRole('link', { name: 'Flush tank repair' }).first().click();
+  await expect(page.getByText('You requested this time')).toBeVisible();
+  await page.getByRole('button', { name: 'Could you bring a ladder?' }).click();
+  await expect(page.getByRole('list', { name: 'History' })).toContainText('Could you bring a ladder?');
+
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Add to calendar' }).click();
+  const calendar = await readFile(await (await download).path(), 'utf8');
+  // The booking is at 11:00 in India, which is 05:30 in world time.
+  expect(calendar).toMatch(/DTSTART:\d{8}T053000Z/);
+  expect(calendar).toContain('SUMMARY:Flush tank repair with Ravi Kulkarni');
+
+  const provider = await context.newPage();
+  await provider.goto('/login');
+  await provider.getByRole('button', { name: 'Try as a provider' }).click();
+  await provider.getByRole('button', { name: /^Notifications, \d+ new/ }).click();
+  await provider.getByRole('link', { name: /sent a message.*ladder/ }).first().click();
+  await expect(provider.getByRole('list', { name: 'History' })).toContainText('Could you bring a ladder?');
+  await expect(provider.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible();
+});
+
+test('a provider can be saved and removed again', async ({ page }) => {
+  await page.goto('/providers/3');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Try as a customer' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Saved' })).toBeVisible();
+
+  await page.getByRole('button', { name: /account menu/ }).click();
+  await page.getByRole('link', { name: 'Saved providers' }).click();
+  await expect(page.getByRole('link', { name: 'Joseph Dsouza' })).toBeVisible();
+  await page.getByRole('button', { name: 'Saved' }).click();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Nobody saved yet.')).toBeVisible();
+});
+
+test('blocking a date takes it off the public calendar', async ({ page, context }) => {
+  const tomorrow = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(Date.now() + 86_400_000);
+  await page.goto('/login');
+  await page.getByRole('button', { name: 'Try as a provider' }).click();
+  const profile = await page.getByRole('link', { name: 'See your public profile' }).getAttribute('href');
+
+  const visitor = await context.newPage();
+  const times = visitor.getByRole('group', { name: 'Start time' }).getByRole('button');
+  await visitor.goto(profile);
+  await expect(times.first()).toBeVisible();
+
+  await page.getByRole('link', { name: 'Profile and hours' }).click();
+  await page.getByLabel('Block a date').fill(tomorrow);
+  await page.getByRole('button', { name: 'Block date', exact: true }).click();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Changes saved.')).toBeVisible();
+
+  await visitor.reload();
+  await expect(visitor.getByRole('heading', { level: 1 })).toBeVisible();
+  await visitor.waitForLoadState('networkidle');
+  await expect(times).toHaveCount(0);
 });
 
 test('the contact form sends what was typed', async ({ page }) => {
@@ -77,27 +170,70 @@ test('login never redirects to another site', async ({ page }) => {
   await expect(page).toHaveURL(/localhost:\d+\/bookings$/);
 });
 
-test('phones get the full layout with no sideways scrolling', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 740 });
-  for (const path of ['/', '/services', '/services/tap-repair', '/providers/1', '/about', '/contact', '/login']) {
+const PUBLIC = ['/', '/services', '/services/tap-repair', '/providers/1', '/about', '/contact', '/login'];
+const SIGNED_IN = { customer: ['/bookings', '/saved'], provider: ['/dashboard', '/dashboard/earnings', '/dashboard/settings'] };
+
+/** Runs `check` on every page: signed out, then as a customer, then as a provider. */
+async function onEveryPage(page, check) {
+  const visit = async (path) => {
     await page.goto(path);
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await page.waitForLoadState('networkidle');
+    await check(path);
+  };
+  for (const path of PUBLIC) await visit(path);
+  for (const [role, paths] of Object.entries(SIGNED_IN)) {
+    await page.goto('/');
+    await page.evaluate(() => sessionStorage.clear());
+    await page.goto('/login');
+    await page.getByRole('button', { name: `Try as a ${role}` }).click();
+    await expect(page).toHaveURL(/bookings|dashboard/);
+    const booking = await page.locator('.booking h3 a').first().getAttribute('href');
+    for (const path of [...paths, booking]) await visit(path);
+  }
+}
+
+test('phones get the full layout with no sideways scrolling', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await onEveryPage(page, async (path) => {
     const extra = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(extra, `${path} is wider than the screen`).toBeLessThanOrEqual(0);
-  }
+  });
 });
 
 test('pages pass automated accessibility checks', async ({ page }) => {
-  const check = async (path) => {
-    await page.goto(path);
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-    await page.waitForLoadState('networkidle');
+  const scan = async (name) => {
     const { violations } = await new AxeBuilder({ page }).analyze();
-    expect(violations.map((v) => `${path}: ${v.id} ${v.nodes[0].target}`)).toEqual([]);
+    expect(violations.map((v) => `${name}: ${v.id} ${v.nodes[0].target}`)).toEqual([]);
   };
-  for (const path of ['/', '/services', '/services/tap-repair', '/providers/1', '/about', '/contact', '/login']) await check(path);
-  await page.getByRole('button', { name: 'Try as a provider' }).click();
-  await expect(page).toHaveURL(/dashboard/);
-  await check('/dashboard');
+  await onEveryPage(page, scan);
+  for (const name of [/^Services/, /^Notifications/, /account menu/]) {
+    await page.getByRole('banner').getByRole('button', { name }).click();
+    await page.waitForTimeout(200); // the panel fades in, which would confuse the contrast check
+    await scan(`menu ${name}`);
+    await page.keyboard.press('Escape');
+  }
+  await page.getByRole('button', { name: /^Search services/ }).click();
+  await scan('search');
+});
+
+test('asking for less motion turns the animations off', async ({ page }) => {
+  const running = () => page.evaluate(() => document.getAnimations().length);
+  await page.goto('/');
+  await expect.poll(running).toBeGreaterThan(0);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/services/tap-repair');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  expect(await running()).toBe(0);
+});
+
+test('the logo leads home, and to the top when already there', async ({ page }) => {
+  const logo = page.getByRole('banner').getByRole('link', { name: 'Amara home' });
+  await page.goto('/about');
+  await logo.click();
+  await expect(page).toHaveURL(/localhost:\d+\/$/);
+  await expect(page.getByRole('heading', { name: 'Browse by category' })).toBeVisible();
+  await page.evaluate(() => window.scrollTo({ top: 600, behavior: 'instant' }));
+  await logo.click();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 });

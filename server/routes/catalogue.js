@@ -12,6 +12,7 @@ const providerQuery = z.object({
   date: date.optional(),
   sort: z.enum(['rating', 'price', 'soonest']).default('rating'),
 });
+const searchQuery = z.object({ q: z.string().trim().min(1).max(60) });
 const availabilityQuery = z.object({ service: z.string().max(80), date });
 
 const SORTS = {
@@ -82,6 +83,23 @@ export function catalogueRoutes({ db }) {
     res.json(rows);
   });
 
+  // strpos, not LIKE, so that % and _ in a search are ordinary characters.
+  router.get('/search', async (req, res) => {
+    const { q } = parse(searchQuery, req.query);
+    const [services, providers] = await Promise.all([
+      db.query(
+        `SELECT s.slug, s.name, c.name AS category
+         FROM services s JOIN categories c ON c.slug = s.category_slug
+         WHERE strpos(lower(s.name || ' ' || s.description || ' ' || c.name), lower($1)) > 0
+         ORDER BY strpos(lower(s.name), lower($1)) = 0, s.name LIMIT 6`, [q]),
+      db.query(
+        `SELECT p.id, p.name, p.area, p.city FROM providers p JOIN provider_stats st ON st.provider_id = p.id
+         WHERE strpos(lower(p.name || ' ' || p.area || ' ' || p.city), lower($1)) > 0
+         ORDER BY strpos(lower(p.name), lower($1)) = 0, st.rating DESC NULLS LAST, p.name LIMIT 5`, [q]),
+    ]);
+    res.json({ services: services.rows, providers: providers.rows });
+  });
+
   router.get('/services/:slug', async (req, res) => {
     res.json(await findService(req.params.slug));
   });
@@ -124,7 +142,7 @@ export function catalogueRoutes({ db }) {
          FROM provider_services ps JOIN services s ON s.slug = ps.service_slug
          WHERE ps.provider_id = $1 ORDER BY s.name`, [p.id]),
       db.query(
-        `SELECT r.rating, r.comment, r.created_at AS "createdAt", s.name AS service,
+        `SELECT r.rating, r.comment, r.reply, r.created_at AS "createdAt", s.name AS service,
                 split_part(coalesce(u.name, 'Customer'), ' ', 1) AS author
          FROM reviews r JOIN bookings b ON b.id = r.booking_id
          JOIN services s ON s.slug = b.service_slug JOIN users u ON u.id = b.customer_id

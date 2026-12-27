@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { Loading, Problem } from '../ui/Feedback';
-import { formatDuration } from '../lib/format';
+import PriceList from '../ui/PriceList';
 import { useSession } from '../lib/session-context';
 import { useApi } from '../lib/useApi';
 
@@ -26,8 +26,6 @@ export default function Join() {
     );
   }
   if (profile.providerId) return <Navigate to="/dashboard" replace />;
-
-  const toggle = (slug) => setPrices(({ [slug]: current, ...rest }) => (current === undefined ? { ...rest, [slug]: '' } : rest));
 
   const submit = async (event) => {
     event.preventDefault();
@@ -58,19 +56,8 @@ export default function Join() {
         <label>Years of experience <input name="years" type="number" min="0" max="60" required /></label>
       </div>
       <label>About your work <textarea name="bio" rows="3" required minLength={20} maxLength={400} /></label>
-      <fieldset className="price-list">
-        <legend>What you do, and your price in rupees</legend>
-        {services.data.map((s) => (
-          <div key={s.slug}>
-            <label><input type="checkbox" checked={s.slug in prices} onChange={() => toggle(s.slug)} /> {s.name} <span className="soft">{formatDuration(s.durationMin)}</span></label>
-            {s.slug in prices && (
-              <input type="number" min="1" max="100000" required aria-label={`Price for ${s.name}`} placeholder="Price"
-                value={prices[s.slug]} onChange={(e) => setPrices({ ...prices, [s.slug]: e.target.value })} />
-            )}
-          </div>
-        ))}
-      </fieldset>
-      <p className="soft">You start with working hours of 9 am to 6 pm, every day.</p>
+      <PriceList services={services.data} prices={prices} onChange={setPrices} />
+      <p className="soft">You start with working hours of 9 am to 6 pm, every day. You can change them after joining.</p>
       {error && <p className="error" role="alert">{error}</p>}
       <button className="button" disabled={saving}>{saving ? 'Creating profile…' : 'Create profile'}</button>
     </form>

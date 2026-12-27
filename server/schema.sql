@@ -88,3 +88,31 @@ FROM providers p
 LEFT JOIN bookings b ON b.provider_id = p.id
 LEFT JOIN reviews  r ON r.booking_id = b.id
 GROUP BY p.id;
+
+-- Dates a provider has blocked, as "YYYY-MM-DD" in India.
+ALTER TABLE providers ADD COLUMN IF NOT EXISTS time_off TEXT[] NOT NULL DEFAULT '{}';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS notifications_seen_at TIMESTAMPTZ NOT NULL DEFAULT now();
+
+-- The provider's one public answer to a review.
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS reply TEXT;
+
+-- Everything that happens to a booking. One table feeds the booking timeline,
+-- the messages and the notifications, so they can never disagree.
+CREATE TABLE IF NOT EXISTS booking_events (
+  id         SERIAL PRIMARY KEY,
+  booking_id INT  NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+  actor      TEXT NOT NULL CHECK (actor IN ('customer','provider')),
+  kind       TEXT NOT NULL CHECK (kind IN
+               ('requested','accepted','declined','cancelled','completed','rescheduled','reviewed','replied','message')),
+  body       TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CHECK ((kind = 'message') = (body IS NOT NULL))
+);
+CREATE INDEX IF NOT EXISTS booking_events_booking ON booking_events (booking_id, created_at);
+
+CREATE TABLE IF NOT EXISTS favourites (
+  user_id     INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  provider_id INT NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, provider_id)
+);

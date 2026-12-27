@@ -1,4 +1,9 @@
-export const Loading = ({ children = 'Loading' }) => <p className="wrap notice" role="status">{children}…</p>;
+export const Loading = ({ children = 'Loading' }) => (
+  <div className="wrap page loading" role="status">
+    <span className="sr-only">{children}…</span>
+    <i /><i /><i /><i />
+  </div>
+);
 
 export const Problem = ({ error, onRetry }) => (
   <div className="wrap notice" role="alert">

@@ -8,6 +8,8 @@ A home-services marketplace. Customers compare providers by price, rating and th
 | --- | --- |
 | ![Providers for fan repair with their day drawn as bars](docs/compare.webp) | ![Provider profile with a booking panel](docs/book.webp) |
 
+![A provider's earnings by month and by service](docs/earnings.webp)
+
 ## Run it
 
 You need Node 22.12 or newer. There is nothing else to set up.
@@ -23,11 +25,21 @@ Interface changes appear straight away. Restart the command after changing files
 
 ## What it does
 
-- Search services by name, type and city, and sort providers by rating, price or first free time
+**For customers**
+
+- Search services and providers from any page with Cmd/Ctrl+K, and sort providers by rating, price or first free time
 - See each provider's day drawn to scale, with booked and free hours
-- Request, move, cancel and review bookings
-- Accept, decline, cancel and complete jobs as a provider
-- Sign up with Clerk, or create a provider profile with your own prices
+- Request, move, cancel and review bookings, and book the same job again
+- Message the provider, follow the booking's timeline, add it to a calendar and print a receipt
+- Save providers for later
+
+**For providers**
+
+- Accept, decline, cancel and complete jobs, and reply once to each review
+- Set working hours, prices, a weekly day off and blocked dates, which change what customers can book
+- See earnings by month and by service
+
+Both sides get notifications inside the app. Sign-up uses Clerk, and two demo accounts need no sign-up.
 
 ## How it is built
 
@@ -54,13 +66,17 @@ The code is in `server/` (API, schema and scheduling rules) and `src/` (pages, s
 
 **Status changes are single updates.** The allowed starting states are part of the `UPDATE` itself, so two clicks at once cannot both succeed.
 
+**One table feeds the timeline, the messages and the notifications.** Each change to a booking and the record of it are written in one SQL statement, so either both are saved or neither is.
+
+**Updates are fetched, not pushed.** Open pages check for news every 8 to 20 seconds, only while the tab is in view. That works on serverless hosting, which cannot hold a connection open for live updates.
+
 **Contact details are shared late.** A provider sees the address and phone number only while a job is accepted, not when it is requested and not after it is done.
 
 **Other people's bookings look like they do not exist.** Ownership is part of every query, and a wrong id returns 404 rather than confirming the booking is there.
 
 **Prices are never taken from the browser.** The server looks up the price and copies it onto the booking, so later price changes do not alter past bookings.
 
-**Demo accounts are shared, so they store nothing personal.** The server replaces any address, phone number or note with sample text.
+**Demo accounts are shared, so they store nothing personal.** The server replaces any address, phone number or note with sample text, and demo messages and replies come from a short fixed list.
 
 **Times are always Indian time.** Bookings are stored as exact instants and shown in India Standard Time wherever the visitor is. The browser tests run in a New York time zone to keep that honest.
 
@@ -86,5 +102,8 @@ Set `TEST_DATABASE_URL` to an empty Postgres database to run the API tests there
 
 - The database starts with sample providers and reviews. Online payment is not built in.
 - Provider profiles are not checked by anyone.
-- There are no email or phone notifications. Both sides see changes when they open the page.
-- New providers start with fixed working hours of 9 am to 6 pm.
+- Notifications appear inside the app only, not by email or phone.
+
+## Photos
+
+All photos are in the public domain. Photographers and sources are listed in [`public/photos/CREDITS.md`](public/photos/CREDITS.md).

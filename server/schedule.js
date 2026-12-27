@@ -21,7 +21,8 @@ export const addDays = (date, days) =>
 
 export const weekday = (date) => new Date(`${date}T00:00:00Z`).getUTCDay();
 
-export const isWorkingDay = (provider, date) => provider.day_off !== weekday(date);
+export const isWorkingDay = (provider, date) =>
+  provider.day_off !== weekday(date) && !provider.time_off?.includes(date);
 
 const overlaps = (aStart, aEnd, bStart, bEnd) => aStart < bEnd && bStart < aEnd;
 

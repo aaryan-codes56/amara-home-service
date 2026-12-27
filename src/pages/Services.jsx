@@ -1,7 +1,7 @@
 import { useDeferredValue, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Loading, Problem } from '../ui/Feedback';
-import ServiceCard from '../ui/ServiceCard';
+import ServiceGroup from '../ui/ServiceGroup';
 import { toQuery } from '../lib/api';
 import { useApi } from '../lib/useApi';
 
@@ -53,9 +53,10 @@ export default function Services() {
           <button type="button" className="button quiet" onClick={clear}>Clear filters</button>
         </div>
       )}
-      <ul className="service-grid">
-        {services.data?.map((s) => <ServiceCard key={s.slug} service={s} city={city} />)}
-      </ul>
+      {meta.data?.categories.map((c) => {
+        const list = services.data?.filter((s) => s.category === c.slug) ?? [];
+        return list.length > 0 && <ServiceGroup key={c.slug} category={c} services={list} city={city} />;
+      })}
     </div>
   );
 }

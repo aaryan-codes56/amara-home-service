@@ -12,12 +12,12 @@ import { useApi } from '../lib/useApi';
 const isUpcoming = (b) => ['pending', 'accepted'].includes(b.status) && new Date(b.startsAt) > new Date();
 
 export default function Bookings() {
-  const { data, error, reload } = useApi('/bookings', { signedIn: true });
+  const { data, error, reload } = useApi('/bookings', { signedIn: true, refreshEvery: 20_000 });
   const { state } = useLocation();
   const [message, setMessage] = useState(state?.message);
   const [open, setOpen] = useState(null); // { type, booking }
 
-  if (error) return <Problem error={error} onRetry={reload} />;
+  if (error && !data) return <Problem error={error} onRetry={reload} />;
   if (!data) return <Loading />;
 
   const upcoming = data.filter(isUpcoming).reverse();
@@ -46,6 +46,7 @@ export default function Bookings() {
             {b.status === 'completed' && (b.rating
               ? <p>You rated this <Rating value={b.rating} /></p>
               : <button type="button" className="button" onClick={() => setOpen({ type: 'review', booking: b })}>Write a review</button>)}
+            {b.status !== 'accepted' && <Link className="button quiet" to={`/providers/${b.providerId}?service=${b.service}`}>Book again</Link>}
           </BookingRow>
         ))}
       </ul>

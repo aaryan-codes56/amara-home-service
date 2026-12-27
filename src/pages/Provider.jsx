@@ -3,13 +3,11 @@ import { useLocation, useNavigate, useParams, useSearchParams } from 'react-rout
 import Avatar from '../ui/Avatar';
 import { Loading, Problem } from '../ui/Feedback';
 import { Rating } from '../ui/Rating';
+import SaveButton from '../ui/SaveButton';
 import SlotPicker from '../ui/SlotPicker';
-import { formatDay, formatDuration, formatPrice, formatTime, isDate, plural, upcomingDays } from '../lib/format';
+import { formatDay, formatDuration, formatHour, formatPrice, formatTime, isDate, plural, upcomingDays, WEEKDAYS } from '../lib/format';
 import { useSession } from '../lib/session-context';
 import { useApi } from '../lib/useApi';
-
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const hour = (h) => `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`;
 
 export default function Provider() {
   const { id } = useParams();
@@ -27,12 +25,13 @@ export default function Provider() {
             <p className="soft">{provider.area}, {provider.city}</p>
             <Rating value={provider.rating} count={provider.reviewCount} />
           </div>
+          <SaveButton key={provider.id} providerId={provider.id} />
         </div>
         <p className="bio">{provider.bio}</p>
         <dl className="facts">
           <div><dt>Experience</dt><dd>{plural(provider.years, 'year')}</dd></div>
           <div><dt>Jobs on Amara</dt><dd>{provider.jobsDone}</dd></div>
-          <div><dt>Works</dt><dd>{hour(provider.workStart)} to {hour(provider.workEnd)}{provider.dayOff != null && `, off on ${WEEKDAYS[provider.dayOff]}`}</dd></div>
+          <div><dt>Works</dt><dd>{formatHour(provider.workStart)} to {formatHour(provider.workEnd)}{provider.dayOff != null && `, off on ${WEEKDAYS[provider.dayOff]}`}</dd></div>
         </dl>
       </div>
       <BookingPanel provider={provider} />
@@ -44,6 +43,7 @@ export default function Provider() {
             <li key={r.createdAt + r.author}>
               <p className="review-head"><strong>{r.author}</strong><span className="soft">{r.service}</span><Rating value={r.rating} /></p>
               {r.comment && <p>{r.comment}</p>}
+              {r.reply && <p className="reply"><strong>{provider.name} replied</strong> {r.reply}</p>}
             </li>
           ))}
         </ul>
@@ -94,7 +94,7 @@ function BookingPanel({ provider }) {
         providerId: provider.id, service: service.slug, startsAt: slot,
         address: form.get('address') ?? '', phone: form.get('phone') ?? '', notes: form.get('notes') ?? '',
       });
-      navigate('/bookings', { state: { message: `Request sent to ${provider.name}. You will see their reply here.` } });
+      navigate('/bookings', { state: { message: `Request sent to ${provider.name}. We will notify you when they reply.` } });
     } catch (err) {
       setError(err.message);
       setSaving(false);

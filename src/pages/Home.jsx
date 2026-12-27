@@ -1,22 +1,14 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AirVent, Droplets, Hammer, PaintRoller, Scissors, Sparkles, SprayCan, Zap } from 'lucide-react';
 import Avatar from '../ui/Avatar';
 import DayBar, { DayAxis, DayKey } from '../ui/DayBar';
 import DemoButtons from '../ui/DemoButtons';
 import { Problem } from '../ui/Feedback';
 import { Rating } from '../ui/Rating';
-import ServiceCard from '../ui/ServiceCard';
 import { toQuery } from '../lib/api';
 import { formatPrice, plural, upcomingDays } from '../lib/format';
 import { useSession } from '../lib/session-context';
 import { useApi } from '../lib/useApi';
-
-const ICONS = {
-  appliances: AirVent, electrical: Zap, plumbing: Droplets, carpentry: Hammer,
-  cleaning: SprayCan, painting: PaintRoller, salon: Sparkles, grooming: Scissors,
-};
-const HOUSEHOLD = ['ac-foam-service', 'home-deep-cleaning', 'wall-painting', 'tap-repair'];
 
 export default function Home() {
   const navigate = useNavigate();
@@ -38,8 +30,13 @@ export default function Home() {
     <>
       <section className="hero">
         <div className="wrap">
-          <h1>Home services, booked for a time that suits you</h1>
-          <p className="lede">Compare prices, ratings and free hours from providers in your city, then request the slot you want.</p>
+          <div className="hero-top">
+            <div>
+              <h1>Home services, booked for a time that suits you</h1>
+              <p className="lede">Compare prices, ratings and free hours from providers in your city, then request the slot you want.</p>
+            </div>
+            <img src="/photos/hero.webp" alt="" width="960" height="540" fetchPriority="high" />
+          </div>
 
           <form className="search-bar" onSubmit={(e) => { e.preventDefault(); navigate(`/services/${service}${query}`); }}>
             <label>Service
@@ -91,24 +88,15 @@ export default function Home() {
         <div className="section-head"><h2>Browse by category</h2><Link to="/services">All services</Link></div>
         <ul className="categories">
           {meta.data?.categories.map((c) => {
-            const Icon = ICONS[c.slug];
             const list = inCategory(c.slug);
             return (
               <li key={c.slug}>
-                {Icon && <Icon size={22} strokeWidth={1.6} aria-hidden="true" />}
+                <div className="tile"><img src={`/photos/${c.slug}.webp`} alt="" width="800" height="600" loading="lazy" /></div>
                 <h3><Link to={`/services?category=${c.slug}`}>{c.name}</Link></h3>
                 {list.length > 0 && <p>{plural(list.length, 'service')} from {formatPrice(Math.min(...list.map((s) => s.fromPrice)))}</p>}
               </li>
             );
           })}
-        </ul>
-      </section>
-
-      <section className="wrap section">
-        <div className="section-head"><h2>Around the house</h2></div>
-        <ul className="service-grid">
-          {HOUSEHOLD.map((slug) => services.data?.find((s) => s.slug === slug)).filter(Boolean)
-            .map((s) => <ServiceCard key={s.slug} service={s} level="h3" />)}
         </ul>
       </section>
 
