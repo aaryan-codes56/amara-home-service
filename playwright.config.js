@@ -10,7 +10,7 @@ export default defineConfig({
   webServer: {
     // Runs the built app on its own empty database, so tests never touch your local data.
     command: 'npm run build && NODE_ENV=production node server/index.js',
-    env: { PORT: String(port), DATA_DIR: 'memory://', VITE_CLERK_PUBLISHABLE_KEY: '' },
+    env: { PORT: String(port), DATA_DIR: 'memory://', REQUESTS_PER_MINUTE: '5000', VITE_CLERK_PUBLISHABLE_KEY: '' },
     url: `http://localhost:${port}/api/health`,
     timeout: 60_000,
   },

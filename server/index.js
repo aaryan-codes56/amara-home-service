@@ -14,6 +14,7 @@ const {
   DEMO_SECRET,
   DEMO_MODE,
   APP_ORIGIN,
+  REQUESTS_PER_MINUTE = 300,
 } = process.env;
 
 const isProduction = NODE_ENV === 'production';
@@ -34,6 +35,7 @@ setInterval(() => {
 const app = createApp({
   db,
   auth: createAuth({ issuer, demoSecret: DEMO_SECRET, demoEnabled: DEMO_MODE !== 'off', appOrigin: APP_ORIGIN }),
+  requestsPerMinute: Number(REQUESTS_PER_MINUTE),
   // Vite's dev server needs inline scripts, so the policy applies to the built app.
   csp: isProduction && contentPolicy(issuer),
 });

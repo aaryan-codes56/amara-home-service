@@ -227,6 +227,21 @@ test('asking for less motion turns the animations off', async ({ page }) => {
   expect(await running()).toBe(0);
 });
 
+test.describe('on a computer that is not a Mac', () => {
+  test.use({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36' });
+
+  test('the search button names the right shortcut and passes accessibility checks', async ({ page }) => {
+    await page.goto('/about');
+    const button = page.getByRole('button', { name: 'Search services or providers' });
+    await expect(button).toHaveAttribute('aria-keyshortcuts', 'Control+K');
+    await page.waitForLoadState('networkidle');
+    const { violations } = await new AxeBuilder({ page }).analyze();
+    expect(violations.map((v) => v.id)).toEqual([]);
+    await page.keyboard.press('Control+k');
+    await expect(page.getByRole('dialog', { name: 'Search' })).toBeVisible();
+  });
+});
+
 test('the logo leads home, and to the top when already there', async ({ page }) => {
   const logo = page.getByRole('banner').getByRole('link', { name: 'Amara home' });
   await page.goto('/about');
@@ -236,4 +251,21 @@ test('the logo leads home, and to the top when already there', async ({ page }) 
   await page.evaluate(() => window.scrollTo({ top: 600, behavior: 'instant' }));
   await logo.click();
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+test('the services menu opens on hover and stays open on the way to it', async ({ page }) => {
+  await page.goto('/about');
+  const button = page.getByRole('banner').getByRole('button', { name: 'Services', exact: true });
+  const painting = page.getByRole('banner').getByRole('link', { name: 'Painting' });
+  await button.hover();
+  await expect(painting).toBeVisible();
+  await button.click();
+  await expect(painting).toBeVisible();
+  await page.mouse.move(700, 600);
+  await expect(painting).toHaveCount(0);
+
+  await button.hover();
+  await painting.click();
+  await expect(page).toHaveURL(/category=painting/);
+  await expect(page.getByRole('heading', { name: 'Painting' })).toBeVisible();
 });

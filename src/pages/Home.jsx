@@ -61,25 +61,27 @@ export default function Home() {
             </label>
             <button className="button">Compare providers</button>
           </form>
-
-          <div className="board" aria-live="polite" aria-busy={providers.loading}>
-            <div className="board-head">
-              <h2>Availability {dayPhrase}</h2>
-              <DayKey />
-            </div>
-            {providers.data?.slice(0, 3).map((p) => (
-              <Link key={p.id} className="board-row" to={`/providers/${p.id}${toQuery({ service, date })}`}>
-                <span className="person"><Avatar name={p.name} /><span><strong>{p.name}</strong><small>{p.area}</small></span></span>
-                <DayBar day={p} />
-                <Rating value={p.rating} />
-                <strong className="amount">{formatPrice(p.price)}</strong>
-              </Link>
-            ))}
-            {providers.data?.length === 0 && <p>No one offers this here yet. Try another city.</p>}
-            {providers.error && <p>{providers.error.message}</p>}
-            <div className="board-axis"><DayAxis /></div>
-          </div>
         </div>
+      </section>
+
+      <section className="wrap section">
+      <div className="board" aria-live="polite" aria-busy={providers.loading}>
+        <div className="board-head">
+          <h2>Availability {dayPhrase}</h2>
+          <DayKey />
+        </div>
+        {providers.data?.slice(0, 3).map((p) => (
+          <Link key={p.id} className="board-row" to={`/providers/${p.id}${toQuery({ service, date })}`}>
+            <span className="person"><Avatar name={p.name} /><span><strong>{p.name}</strong><small>{p.area}</small></span></span>
+            <DayBar day={p} />
+            <Rating value={p.rating} />
+            <strong className="amount">{formatPrice(p.price)}</strong>
+          </Link>
+        ))}
+        {providers.data?.length === 0 && <p>No one offers this here yet. Try another city.</p>}
+        {providers.error && <p>{providers.error.message}</p>}
+        <div className="board-axis"><DayAxis /></div>
+      </div>
       </section>
 
       {error && <Problem error={error} onRetry={() => { meta.reload(); services.reload(); }} />}

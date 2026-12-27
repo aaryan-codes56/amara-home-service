@@ -11,7 +11,6 @@ import Popover from './Popover';
 import SearchDialog from './SearchDialog';
 
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.userAgent);
-const SHORTCUT = IS_MAC ? '⌘K' : 'Ctrl K';
 
 export default function Header() {
   const { signedIn, profile } = useSession();
@@ -37,7 +36,7 @@ export default function Header() {
         <Link to="/" className="logo" onClick={() => window.scrollTo({ top: 0 })}><img src="/logo-white.webp" alt="Amara home" width="130" height="39" /></Link>
 
         <nav id="site-nav" aria-label="Main" className={open ? 'is-open' : ''} onClick={(e) => e.target.closest('a') && setOpen(false)}>
-          <Popover buttonClass="nav-item" panelClass="services-panel" trigger={<>Services <ChevronDown size={14} strokeWidth={2} aria-hidden="true" /></>}>
+          <Popover hover buttonClass="nav-item" panelClass="services-panel" trigger={<>Services <ChevronDown size={14} strokeWidth={2} aria-hidden="true" /></>}>
             <ul>
               {meta?.categories.map((c) => {
                 const Icon = CATEGORY_ICONS[c.slug] ?? Wrench;
@@ -53,8 +52,8 @@ export default function Header() {
         </nav>
 
         <div className="header-tools">
-          <button type="button" className="search-button" aria-label={`Search services or providers ${SHORTCUT}`} onClick={() => setSearching(true)}>
-            <Search size={16} strokeWidth={1.9} aria-hidden="true" /><span aria-hidden="true">Search services or providers</span><kbd aria-hidden="true">{SHORTCUT}</kbd>
+          <button type="button" className="search-button" aria-label="Search services or providers" aria-keyshortcuts={IS_MAC ? 'Meta+K' : 'Control+K'} data-shortcut={IS_MAC ? '⌘K' : 'Ctrl K'} onClick={() => setSearching(true)}>
+            <Search size={16} strokeWidth={1.9} aria-hidden="true" /><span>Search services or providers</span>
           </button>
           {signedIn ? (
             <>
