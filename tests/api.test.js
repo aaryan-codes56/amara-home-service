@@ -121,6 +121,18 @@ describe('booking', () => {
     expect(statuses).toEqual([201, ...Array(19).fill(409)]);
   });
 
+  it('settles bookings, moves and an acceptance that all want the same time', async () => {
+    const { body: { id } } = await book('ana');
+    const { body: { id: later } } = await book('ben', { startsAt: at(14) });
+    const [accepted, moved, ...booked] = await Promise.all([
+      as('pro', 'post', `/provider/bookings/${id}/accept`),
+      as('ben', 'post', `/bookings/${later}/reschedule`, { startsAt: at(10) }),
+      ...Array.from({ length: 10 }, (_, i) => book(`racer-${i}`)),
+    ]);
+    expect(accepted.status).toBe(200);
+    expect([moved, ...booked].map((r) => r.status)).toEqual(Array(11).fill(409));
+  });
+
   it('rejects times outside working hours, in the past and off the grid', async () => {
     for (const startsAt of [at(3), at(10, addDays(day, -30)), at(10, addDays(day, 60)), at(10.25)]) {
       expect((await book('ana', { startsAt })).status).toBe(400);

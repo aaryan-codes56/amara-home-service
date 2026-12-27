@@ -42,6 +42,14 @@ const andRecord = (actor, kind) => `, logged AS (
     INSERT INTO booking_events (booking_id, actor, kind) SELECT id, '${actor}', '${kind}' FROM changed
   ) SELECT id, status FROM changed`;
 
+/**
+ * Starts a query that puts time on a provider's calendar, by waiting for its turn on that
+ * calendar. The table's constraint already rules out double bookings, but without a queue two
+ * overlapping changes can each wait for the other, until Postgres gives up on one a second later.
+ */
+const inTurn = (providerParam) =>
+  `WITH turn AS (SELECT id AS provider FROM providers WHERE id = ${providerParam} FOR NO KEY UPDATE), changed AS (`;
+
 const slotTaken = (err) => {
   if (err.code === PG_EXCLUSION_VIOLATION) throw conflict('That time was just taken. Pick another one.');
   throw err;
@@ -98,9 +106,10 @@ export function bookingRoutes({ db, auth }) {
     const endsAt = checkBookable({ provider: offer, startsAt: body.startsAt, durationMin: offer.duration_min });
 
     const { rows } = await db.query(
-      `WITH changed AS (
+      `${inTurn('$2')}
        INSERT INTO bookings (customer_id, provider_id, service_slug, starts_at, ends_at, price_inr, address, phone, notes)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id, status)${andRecord('customer', 'requested')}`,
+       SELECT $1::int, provider, $3, $4::timestamptz, $5::timestamptz, $6::int, $7, $8, $9 FROM turn
+       RETURNING id, status)${andRecord('customer', 'requested')}`,
       [req.user.id, offer.id, body.service, body.startsAt, endsAt, offer.price_inr, body.address, body.phone, body.notes || null],
     ).catch(slotTaken);
     res.status(201).json({ id: rows[0].id, status: 'pending' });
@@ -131,11 +140,11 @@ export function bookingRoutes({ db, auth }) {
 
     // Back to pending: the provider agreed to the old time, not this one.
     const { rows } = await db.query(
-      `WITH changed AS (
-       UPDATE bookings SET starts_at = $3, ends_at = $4, status = 'pending'
-       WHERE id = $1 AND customer_id = $2 AND status IN ('pending','accepted') AND starts_at > now()
+      `${inTurn('$5')}
+       UPDATE bookings SET starts_at = $3, ends_at = $4, status = 'pending' FROM turn
+       WHERE provider_id = provider AND id = $1 AND customer_id = $2 AND status IN ('pending','accepted') AND starts_at > now()
        RETURNING id, status)${andRecord('customer', 'rescheduled')}`,
-      [req.params.id, req.user.id, body.startsAt, endsAt],
+      [req.params.id, req.user.id, body.startsAt, endsAt, booking.id],
     ).catch(slotTaken);
     if (!rows[0]) throw conflict('This booking can no longer be moved.');
     res.json(rows[0]);
@@ -195,9 +204,9 @@ export function bookingRoutes({ db, auth }) {
     if (!action) throw notFound('Unknown action.');
     // The allowed states are part of the UPDATE, so two clicks at once cannot both win.
     const { rows } = await db.query(
-      `WITH changed AS (
-       UPDATE bookings SET status = $3
-       WHERE id = $1 AND provider_id = $2 AND status = ANY($4::text[]) AND ($5::boolean IS FALSE OR starts_at <= now())
+      `${inTurn('$2')}
+       UPDATE bookings SET status = $3 FROM turn
+       WHERE id = $1 AND provider_id = provider AND status = ANY($4::text[]) AND ($5::boolean IS FALSE OR starts_at <= now())
        RETURNING id, status)${andRecord('provider', action.to)}`,
       [req.params.id, req.user.provider_id, action.to, action.from, Boolean(action.onlyAfterStart)],
     );
