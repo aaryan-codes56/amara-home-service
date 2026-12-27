@@ -1,63 +1,90 @@
-# 🏠 Amara: Home Service Provider Finder
+# Amara
 
-Amara is a web-based platform that enables users to discover, compare, and book trusted home service providers such as electricians, plumbers, and cleaners. The platform focuses on convenience, transparency, and trust by providing detailed provider information, authentic reviews, and a seamless booking experience.
+A home-services marketplace. Customers compare providers by price, rating and the hours they are actually free, then request a time. Providers accept, decline and complete jobs from their own dashboard.
 
-Amara simplifies the process of finding reliable home services by allowing users to search based on location and service type, compare providers, and manage bookings efficiently — all from a single interface.
+![Home page: search by service, city and date, with live availability underneath](docs/home.webp)
 
----
+| Compare providers on one time scale | Pick a free time |
+| --- | --- |
+| ![Providers for fan repair with their day drawn as bars](docs/compare.webp) | ![Provider profile with a booking panel](docs/book.webp) |
 
-## ✨ Features
+## Run it
 
-- 🔍 Search for service providers by **location** and **service type**
-- ⭐ View **ratings, reviews, photos, and contact details**
-- 📅 Book appointments with **date and time selection**
-- 📋 Track **upcoming and previous bookings**
-- 🎯 Filter results by **rating, price, and availability**
-- 📱 Fully **responsive design** for mobile and desktop devices
+You need Node 22.12 or newer. There is nothing else to set up.
 
----
+```sh
+npm install
+npm run dev
+```
 
-## 📄 Pages Overview
+Open http://localhost:5174 and choose **Try as a customer**. Open a second tab, log in and choose **Try as a provider** to answer the request. Each tab keeps its own session.
 
-- **Home Page**  
-  Introduction, search bar, service categories, and featured service providers
+Interface changes appear straight away. Restart the command after changing files in `server/`.
 
-- **Services Page**  
-  List of service providers based on selected filters and search criteria
+## What it does
 
-- **Service Details Page**  
-  Detailed provider profile including reviews, ratings, photos, and contact information
+- Search services by name, type and city, and sort providers by rating, price or first free time
+- See each provider's day drawn to scale, with booked and free hours
+- Request, move, cancel and review bookings
+- Accept, decline, cancel and complete jobs as a provider
+- Sign up with Clerk, or create a provider profile with your own prices
 
-- **Booking Page**  
-  Appointment booking form with date and time selector
+## How it is built
 
-- **My Bookings Page**  
-  View, track, and manage scheduled and past appointments
+```mermaid
+flowchart LR
+  B[React app] -->|JSON over /api| E[Express API]
+  B <-->|sign in| C[Clerk]
+  E -->|public keys, to check tokens| C
+  E --> P[(Postgres)]
+```
 
-- **Contact / Support Page**  
-  Help section, contact form, and FAQs
+| Part | Choice |
+| --- | --- |
+| Interface | React 19, React Router, plain CSS, Geist typeface, Lucide icons |
+| API | Node, Express 5, zod for input checks |
+| Data | Postgres, or PGlite (Postgres compiled to WebAssembly) when no server is configured |
+| Tests | Vitest and Supertest for the API, Playwright and axe for the browser |
 
-- **(Optional) Dashboard** *(Planned)*  
-  Admin or service provider dashboard for managing services and bookings
+The code is in `server/` (API, schema and scheduling rules) and `src/` (pages, shared pieces in `ui/`, data loading in `lib/`).
 
----
+## Decisions worth explaining
 
-## 🛠 Tech Stack
+**Double booking is prevented by the database.** Checking for a free slot and then saving leaves a gap where two requests can both pass the check. A Postgres exclusion constraint in [`schema.sql`](server/schema.sql) refuses any booking whose time range overlaps another active booking for the same provider. A test sends 20 requests for one slot at the same moment and expects one success and 19 conflicts.
 
-- **Frontend:** HTML, CSS, JavaScript  
-- **Framework:** React.js  
+**Status changes are single updates.** The allowed starting states are part of the `UPDATE` itself, so two clicks at once cannot both succeed.
 
----
+**Contact details are shared late.** A provider sees the address and phone number only while a job is accepted, not when it is requested and not after it is done.
 
-## 🚀 Project Goal
+**Other people's bookings look like they do not exist.** Ownership is part of every query, and a wrong id returns 404 rather than confirming the booking is there.
 
-The goal of Amara is to provide a simple, reliable, and user-friendly solution for home service discovery and booking, while ensuring transparency through reviews and ratings.
+**Prices are never taken from the browser.** The server looks up the price and copies it onto the booking, so later price changes do not alter past bookings.
 
----
+**Demo accounts are shared, so they store nothing personal.** The server replaces any address, phone number or note with sample text.
 
-## 📌 Future Enhancements
+**Times are always Indian time.** Bookings are stored as exact instants and shown in India Standard Time wherever the visitor is. The browser tests run in a New York time zone to keep that honest.
 
-- User authentication & profiles  
-- Real-time availability tracking  
-- Payment gateway integration  
-- Admin & service pr
+## Tests
+
+```sh
+npm run lint
+npm test                 # API tests on the built-in database
+npm run test:e2e         # browser tests; run "npx playwright install chromium" once first
+```
+
+Set `TEST_DATABASE_URL` to an empty Postgres database to run the API tests there. CI does this on every push.
+
+## Put it online
+
+**Vercel:** import the repository. [`vercel.json`](vercel.json) builds the pages and runs the API as a function. Add `DATABASE_URL` (a Postgres database such as Neon) and `DEMO_SECRET` in the project settings. Without a database the site still works, but bookings are kept in memory and reset whenever the function restarts.
+
+**Any other Node host:** build with `npm ci && npm run build` and start with `npm start`, using the same two settings.
+
+[`.env.example`](.env.example) lists every setting. The public Clerk key is in `.env.production`; replace it with your own if you fork this.
+
+## Limits
+
+- The database starts with sample providers and reviews. Online payment is not built in.
+- Provider profiles are not checked by anyone.
+- There are no email or phone notifications. Both sides see changes when they open the page.
+- New providers start with fixed working hours of 9 am to 6 pm.

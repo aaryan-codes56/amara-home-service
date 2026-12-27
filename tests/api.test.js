@@ -1,0 +1,245 @@
+import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose';
+import request from 'supertest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { createApp } from '../server/app.js';
+import { clerkIssuer, createAuth } from '../server/auth.js';
+import { openDb } from '../server/db.js';
+import { DEMO_CONTACT } from '../server/routes/bookings.js';
+import { addDays, istDate, istInstant } from '../server/schedule.js';
+import { refreshSampleSchedules, seed } from '../server/seed.js';
+
+const ISSUER = 'https://clerk.test';
+const CONTACT = { address: '22 Test Road, Bengaluru', phone: '9876543210' };
+const day = addDays(istDate(new Date()), 5);
+const at = (hour, date = day) => istInstant(date, hour * 60).toISOString();
+
+let db, app, keys, provider, other;
+
+const tokenFor = (sub, { key = keys.privateKey, issuer = ISSUER, expires = '5m' } = {}) =>
+  new SignJWT({}).setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+    .setSubject(sub).setIssuer(issuer).setIssuedAt().setExpirationTime(expires).sign(key);
+
+const as = async (who, method, path, body) =>
+  request(app)[method](`/api${path}`).set('Authorization', `Bearer ${await tokenFor(who)}`).send(body);
+
+const book = (who, overrides = {}) =>
+  as(who, 'post', '/bookings', { providerId: provider, service: 'tap-repair', startsAt: at(10), ...CONTACT, ...overrides });
+
+const join = async (who, name) => {
+  const res = await as(who, 'post', '/providers', {
+    name, city: 'Bengaluru', area: 'Indiranagar', years: 3, bio: 'Fixes taps carefully and on time.',
+    services: [{ slug: 'tap-repair', price: 150 }, { slug: 'fan-repair', price: 250 }],
+  });
+  expect(res.status).toBe(201);
+  return res.body.id;
+};
+
+const moveToPast = (id) =>
+  db.query("UPDATE bookings SET starts_at = now() - interval '2 hours', ends_at = now() - interval '1 hour' WHERE id = $1", [id]);
+
+beforeAll(async () => {
+  keys = await generateKeyPair('RS256');
+  const jwks = createLocalJWKSet({ keys: [{ ...(await exportJWK(keys.publicKey)), kid: 'k1', alg: 'RS256' }] });
+  db = await openDb({ url: process.env.TEST_DATABASE_URL });
+  await seed(db);
+  app = createApp({ db, auth: createAuth({ issuer: ISSUER, jwks, demoSecret: 'test' }), requestsPerMinute: 100_000 });
+  provider = await join('pro', 'Test Provider');
+  other = await join('other-pro', 'Other Provider');
+}, 60_000);
+
+afterAll(() => db.close());
+beforeEach(async () => {
+  const ours = 'SELECT id FROM bookings WHERE provider_id = ANY($1::int[])';
+  await db.query(`DELETE FROM reviews WHERE booking_id IN (${ours})`, [[provider, other]]);
+  await db.query('DELETE FROM bookings WHERE provider_id = ANY($1::int[])', [[provider, other]]);
+});
+
+describe('signing in', () => {
+  it('rejects missing, forged, expired and foreign tokens', async () => {
+    const { privateKey: wrongKey } = await generateKeyPair('RS256');
+    const bad = [
+      undefined, 'nonsense',
+      await tokenFor('ana', { key: wrongKey }),
+      await tokenFor('ana', { expires: '-1m' }),
+      await tokenFor('ana', { issuer: 'https://evil.test' }),
+    ];
+    for (const token of bad) {
+      const res = await request(app).get('/api/bookings').set('Authorization', `Bearer ${token}`);
+      expect(res.status).toBe(401);
+    }
+  });
+  it('does not let a Clerk-style token claim to be a demo session', async () => {
+    const res = await request(app).get('/api/me')
+      .set('Authorization', `Bearer ${await tokenFor('demo:provider', { issuer: 'amara-demo' })}`);
+    expect(res.status).toBe(401);
+  });
+  it('reads the token issuer out of a Clerk publishable key', () => {
+    const key = `pk_test_${Buffer.from('happy-cat-1.clerk.accounts.dev$').toString('base64')}`;
+    expect(clerkIssuer(key)).toBe('https://happy-cat-1.clerk.accounts.dev');
+    expect(clerkIssuer(undefined)).toBeNull();
+  });
+});
+
+describe('finding a service', () => {
+  it('searches, filters and shows the lowest price', async () => {
+    const res = await request(app).get('/api/services').query({ q: 'TAP', city: 'Pune' });
+    expect(res.body.map((s) => s.slug)).toEqual(['tap-installation', 'tap-repair']);
+    const providers = await request(app).get('/api/services/tap-repair/providers').query({ city: 'Pune' });
+    expect(res.body[1].fromPrice).toBe(Math.min(...providers.body.map((p) => p.price)));
+    expect(res.body[1].providerCount).toBe(providers.body.length);
+  });
+  it('treats search text as text, not as a pattern', async () => {
+    expect((await request(app).get('/api/services').query({ q: '%' })).body).toEqual([]);
+  });
+  it('sorts providers by price', async () => {
+    const { body } = await request(app).get('/api/services/fan-repair/providers').query({ sort: 'price' });
+    const prices = body.map((p) => p.price);
+    expect(prices.length).toBeGreaterThan(4);
+    expect(prices).toEqual(prices.toSorted((a, b) => a - b));
+  });
+  it('answers 404 and 400 for bad addresses', async () => {
+    expect((await request(app).get('/api/services/nope')).status).toBe(404);
+    expect((await request(app).get('/api/providers/abc')).status).toBe(404);
+    expect((await request(app).get('/api/services/tap-repair/providers?date=soon')).status).toBe(400);
+  });
+});
+
+describe('booking', () => {
+  it('saves the booking and takes the time off the calendar', async () => {
+    const slots = async () => (await request(app).get(`/api/providers/${provider}/availability`)
+      .query({ service: 'tap-repair', date: day })).body.slots;
+    expect(await slots()).toContain(at(10));
+    expect((await book('ana')).status).toBe(201);
+    expect(await slots()).not.toContain(at(10));
+    const mine = await as('ana', 'get', '/bookings');
+    expect(mine.body).toMatchObject([{ status: 'pending', startsAt: at(10), price: 150 }]);
+  });
+
+  it('lets exactly one of twenty simultaneous requests have the slot', async () => {
+    const results = await Promise.all(Array.from({ length: 20 }, (_, i) => book(`racer-${i}`)));
+    const statuses = results.map((r) => r.status).toSorted();
+    expect(statuses).toEqual([201, ...Array(19).fill(409)]);
+  });
+
+  it('rejects times outside working hours, in the past and off the grid', async () => {
+    for (const startsAt of [at(3), at(10, addDays(day, -30)), at(10, addDays(day, 60)), at(10.25)]) {
+      expect((await book('ana', { startsAt })).status).toBe(400);
+    }
+  });
+
+  it('ignores a price sent by the browser', async () => {
+    await book('ana', { price: 1, price_inr: 1 });
+    expect((await as('ana', 'get', '/bookings')).body[0].price).toBe(150);
+  });
+
+  it('checks the address, the phone number and that the provider does this work', async () => {
+    expect((await book('ana', { phone: '12345' })).body.error).toMatch(/mobile number/);
+    expect((await book('ana', { address: '' })).status).toBe(400);
+    expect((await book('ana', { service: 'waxing' })).status).toBe(404);
+    expect((await book('pro')).status).toBe(400);
+  });
+
+  it('frees the time after a cancellation', async () => {
+    const { body } = await book('ana');
+    expect((await as('ana', 'post', `/bookings/${body.id}/cancel`)).status).toBe(200);
+    expect((await book('ben')).status).toBe(201);
+    expect((await as('ana', 'post', `/bookings/${body.id}/cancel`)).status).toBe(409);
+  });
+
+  it('moves a booking, asks the provider again and refuses a taken time', async () => {
+    const { body } = await book('ana');
+    await book('ben', { startsAt: at(12) });
+    await as('pro', 'post', `/provider/bookings/${body.id}/accept`);
+    expect((await as('ana', 'post', `/bookings/${body.id}/reschedule`, { startsAt: at(12) })).status).toBe(409);
+    const moved = await as('ana', 'post', `/bookings/${body.id}/reschedule`, { startsAt: at(14) });
+    expect(moved.body.status).toBe('pending');
+    expect((await book('cat')).status).toBe(201);
+  });
+});
+
+describe('keeping people out of each other’s bookings', () => {
+  it('hides a booking from other customers and other providers', async () => {
+    const { body } = await book('ana');
+    expect((await as('ben', 'get', '/bookings')).body).toEqual([]);
+    expect((await as('ben', 'post', `/bookings/${body.id}/cancel`)).status).toBe(404);
+    expect((await as('ben', 'post', `/bookings/${body.id}/reschedule`, { startsAt: at(15) })).status).toBe(404);
+    expect((await as('other-pro', 'post', `/provider/bookings/${body.id}/accept`)).status).toBe(404);
+    expect((await as('ana', 'get', '/provider/bookings')).status).toBe(403);
+  });
+  it('shares contact details with the provider only after they accept', async () => {
+    const { body } = await book('ana');
+    const seen = async () => (await as('pro', 'get', '/provider/bookings')).body[0];
+    expect(await seen()).toMatchObject({ address: null, phone: null });
+    await as('pro', 'post', `/provider/bookings/${body.id}/accept`);
+    expect(await seen()).toMatchObject(CONTACT);
+  });
+});
+
+describe('doing the job', () => {
+  it('follows request, accept, complete, review', async () => {
+    const { body: { id } } = await book('ana');
+    const act = (action) => as('pro', 'post', `/provider/bookings/${id}/${action}`);
+    const review = (rating = 5) => as('ana', 'post', `/bookings/${id}/review`, { rating, comment: 'Great' });
+
+    expect((await act('complete')).status).toBe(409);
+    expect((await act('accept')).status).toBe(200);
+    expect((await act('accept')).status).toBe(409);
+    expect((await act('complete')).body.error).toMatch(/once it has started/);
+    expect((await review()).status).toBe(409);
+
+    await moveToPast(id);
+    expect((await act('complete')).status).toBe(200);
+    expect((await review(6)).status).toBe(400);
+    expect((await as('ben', 'post', `/bookings/${id}/review`, { rating: 1 })).status).toBe(404);
+    expect((await review()).status).toBe(201);
+    expect((await review()).status).toBe(409);
+    expect((await as('ana', 'post', `/bookings/${id}/cancel`)).status).toBe(409);
+
+    const profile = await request(app).get(`/api/providers/${provider}`);
+    expect(profile.body).toMatchObject({ rating: 5, reviewCount: 1, jobsDone: 1 });
+  });
+  it('rejects unknown actions, including built-in object names', async () => {
+    const { body } = await book('ana');
+    for (const action of ['explode', 'constructor']) {
+      expect((await as('pro', 'post', `/provider/bookings/${body.id}/${action}`)).status).toBe(404);
+    }
+  });
+});
+
+describe('demo accounts', () => {
+  const demo = async (role) => (await request(app).post('/api/demo').send({ role })).body.token;
+  const call = (token, method, path, body) =>
+    request(app)[method](`/api${path}`).set('Authorization', `Bearer ${token}`).send(body);
+
+  it('always start with something to accept, complete and review', async () => {
+    const token = await demo('provider');
+    const { body } = await call(token, 'get', '/provider/bookings');
+    expect(body.some((b) => b.status === 'pending')).toBe(true);
+    const due = body.find((b) => b.status === 'accepted' && new Date(b.startsAt) < new Date());
+    expect((await call(token, 'post', `/provider/bookings/${due.id}/complete`)).status).toBe(200);
+    const mine = await call(await demo('customer'), 'get', '/bookings');
+    expect(mine.body.some((b) => b.status === 'completed' && !b.rating)).toBe(true);
+  });
+  it('never store what a visitor types', async () => {
+    const token = await demo('customer');
+    const res = await call(token, 'post', '/bookings', {
+      providerId: provider, service: 'tap-repair', startsAt: at(16), address: 'My real home address', phone: '9811111111', notes: 'private',
+    });
+    expect(res.status).toBe(201);
+    const { rows } = await db.query('SELECT address, phone, notes FROM bookings WHERE id = $1', [res.body.id]);
+    expect(rows[0]).toEqual(DEMO_CONTACT);
+  });
+  it('can be switched off', async () => {
+    const closed = createApp({ db, auth: createAuth({ demoEnabled: false }) });
+    expect((await request(closed).post('/api/demo').send({ role: 'customer' })).status).toBe(404);
+  });
+});
+
+describe('sample data', () => {
+  it('adds nothing when refreshed twice', async () => {
+    const count = async () => (await db.query('SELECT count(*)::int AS n FROM bookings')).rows[0].n;
+    const before = await count();
+    await refreshSampleSchedules(db);
+    expect(await count()).toBe(before);
+  });
+});
