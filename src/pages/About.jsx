@@ -29,11 +29,10 @@ export default function About() {
       </p>
       <h3>Reviews you can believe</h3>
       <p>Only the customer of a completed job can review it, once. Ratings are worked out from those reviews.</p>
-      <h2>Under the hood</h2>
+      <h2>Try it yourself</h2>
       <p>
-        The code is on <a href="https://github.com/aaryan-codes56/amara-home-service">GitHub</a>, with the
-        design decisions explained. The marketplace comes loaded with sample providers and reviews, so every
-        feature can be tried straight away. Questions are welcome on the <Link to="/contact">contact page</Link>.
+        The marketplace comes loaded with sample providers and reviews, so every feature can be tried straight
+        away. Questions are welcome on the <Link to="/contact">contact page</Link>.
       </p>
     </div>
   );
