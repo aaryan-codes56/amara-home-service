@@ -253,6 +253,23 @@ test('the logo leads home, and to the top when already there', async ({ page }) 
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
 });
 
+test('the home page answers what it costs, how it works and common questions', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByText(/^\d+ providers$/)).toBeVisible();
+  await page.getByLabel('City').selectOption('Pune');
+  await expect(page.getByRole('heading', { name: 'What common jobs cost in Pune' })).toBeVisible();
+  await expect(page.getByText('How booking works')).toBeVisible();
+
+  const answer = page.getByText('You pay the provider directly once the job is done.');
+  await expect(answer).toBeHidden();
+  await page.getByText('How do I pay?').click();
+  await expect(answer).toBeVisible();
+
+  await page.getByRole('listitem').getByRole('link', { name: /^Fan repair/ }).click();
+  await expect(page).toHaveURL(/services\/fan-repair\?city=Pune/);
+  await expect(page.getByRole('contentinfo').getByRole('link', { name: 'Source code' })).toHaveCount(0);
+});
+
 test('the services menu opens on hover and stays open on the way to it', async ({ page }) => {
   await page.goto('/about');
   const button = page.getByRole('banner').getByRole('button', { name: 'Services', exact: true });

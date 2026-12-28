@@ -416,6 +416,17 @@ describe('demo accounts', () => {
 });
 
 describe('sample data', () => {
+  it('is set up once, however many copies of the app start together', async () => {
+    const url = process.env.TEST_DATABASE_URL;
+    const count = 'SELECT (SELECT count(*) FROM providers WHERE is_sample)::int AS providers, (SELECT count(*) FROM services)::int AS services';
+    const { rows: [before] } = await db.query(count);
+    // Without a server each copy has its own memory, so there one restart is what can be checked.
+    const copies = await Promise.all(Array.from({ length: url ? 5 : 1 }, () => (url ? openDb({ url }) : db)));
+    await Promise.all(copies.map((copy) => seed(copy)));
+    expect((await db.query(count)).rows).toEqual([before]);
+    if (url) await Promise.all(copies.map((copy) => copy.close()));
+  });
+
   it('adds nothing when refreshed twice', async () => {
     const count = async () => (await db.query('SELECT count(*)::int AS n FROM bookings')).rows[0].n;
     const before = await count();

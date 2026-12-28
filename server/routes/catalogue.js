@@ -57,11 +57,14 @@ export function catalogueRoutes({ db }) {
   };
 
   router.get('/meta', async (_req, res) => {
-    const [categories, cities] = await Promise.all([
+    const [categories, cities, stats] = await Promise.all([
       db.query('SELECT slug, name FROM categories ORDER BY sort'),
       db.query('SELECT DISTINCT city FROM providers ORDER BY city'),
+      db.query(
+        `SELECT (SELECT count(*) FROM providers)::int AS providers, (SELECT count(*) FROM services)::int AS services,
+                count(*)::int AS reviews, round(avg(rating), 1)::float AS rating FROM reviews`),
     ]);
-    res.json({ categories: categories.rows, cities: cities.rows.map((r) => r.city) });
+    res.json({ categories: categories.rows, cities: cities.rows.map((r) => r.city), stats: stats.rows[0] });
   });
 
   router.get('/services', async (req, res) => {

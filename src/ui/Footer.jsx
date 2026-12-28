@@ -8,7 +8,6 @@ export default function Footer() {
         <nav aria-label="Footer">
           <Link to="/join">Offer your services</Link>
           <Link to="/contact">Contact</Link>
-          <a href="https://github.com/aaryan-codes56/amara-home-service">Source code</a>
         </nav>
       </div>
     </footer>

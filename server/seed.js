@@ -1,4 +1,5 @@
 import { AREAS, CATEGORIES, COMMENTS, CUSTOMER_NAMES, PROVIDER_NAMES, SERVICES, TEAMS } from './catalogue-data.js';
+import { markDone } from './db.js';
 import { QUICK_MESSAGES, QUICK_REPLIES } from './routes/messages.js';
 import { MAX_DAYS_AHEAD, addDays, istDate, istInstant, isWorkingDay } from './schedule.js';
 
@@ -42,9 +43,11 @@ const insertBookings = (db, rows) =>
 
 /** Fills an empty database with the catalogue, sample providers and their reviews. */
 export async function seed(db, now = new Date()) {
-  const existing = await db.query('SELECT 1 FROM categories LIMIT 1');
-  if (existing.rows.length === 0) await seedCatalogue(db, now);
-  await refreshSampleSchedules(db, now);
+  await db.setUp(async (tx) => {
+    const existing = await tx.query('SELECT 1 FROM categories LIMIT 1');
+    if (existing.rows.length === 0) await seedCatalogue(tx, now);
+    if (await markDone(tx, 'sample schedules', istDate(now))) await refreshSampleSchedules(tx, now);
+  });
 }
 
 async function seedCatalogue(db, now) {
@@ -142,12 +145,12 @@ export async function refreshSampleSchedules(db, now = new Date()) {
      WHERE u.id = b.customer_id AND u.external_id LIKE 'sample:%' AND b.status = 'accepted' AND b.ends_at < $1`,
     [now],
   );
-  const [providers, offers, customers] = await Promise.all([
-    db.query('SELECT * FROM providers WHERE is_sample'),
-    db.query(`SELECT ps.provider_id, ps.service_slug, ps.price_inr, s.duration_min
-              FROM provider_services ps JOIN services s ON s.slug = ps.service_slug ORDER BY s.slug`),
-    db.query("SELECT id FROM users WHERE external_id LIKE 'sample:%' ORDER BY id"),
-  ]);
+  const providers = await db.query('SELECT * FROM providers WHERE is_sample');
+  const offers = await db.query(
+    `SELECT ps.provider_id, ps.service_slug, ps.price_inr, s.duration_min
+     FROM provider_services ps JOIN services s ON s.slug = ps.service_slug ORDER BY s.slug`,
+  );
+  const customers = await db.query("SELECT id FROM users WHERE external_id LIKE 'sample:%' ORDER BY id");
   const offersBy = Map.groupBy(offers.rows, (o) => o.provider_id);
 
   const rows = [];
